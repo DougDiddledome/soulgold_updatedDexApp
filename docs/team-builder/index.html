@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <base href="../">
+    <title>Team Builder · Soulgold Documentation</title>
+    <meta name="description" content="Build a six-Pokemon team and analyze its defensive type matchups.">
+    <script>
+      try {
+        if (localStorage.getItem("soulgold-docs-theme") === "light") document.documentElement.dataset.theme = "light";
+      } catch {}
+    </script>
+    <link rel="stylesheet" href="assets/styles.css?v=fcc694a4d098">
+    <link rel="stylesheet" href="assets/team-builder.css">
+  </head>
+  <body>
+    <div class="top-chrome">
+      <header class="site-header">
+        <div class="brand">
+          <div class="brand-title">
+            <h1><a class="team-home" href="./">Soulgold Documentation</a></h1>
+            <span class="header-version">Latest version of the hack: v1.2.1</span>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch to light mode" aria-pressed="true">
+            <span class="theme-toggle-icon" aria-hidden="true"></span>
+            <span class="theme-toggle-label"></span>
+          </button>
+        </div>
+      </header>
+      <nav class="tabs" aria-label="Documentation sections">
+        <a class="tab" data-tab="pokedex" href="pokedex/">Pokédex</a>
+        <a class="tab" data-tab="team-builder" href="team-builder/">Team Builder</a>
+        <a class="tab" data-tab="moves" href="moves/">Movedex</a>
+        <a class="tab" data-tab="encounters" href="encounters/">Wild Encounters</a>
+        <a class="tab" data-tab="machines" href="machines/">TMs/HMs</a>
+        <a class="tab" data-tab="items" href="items/">Items</a>
+        <a class="tab" data-tab="trainers" href="trainers/">Trainers</a>
+        <a class="tab" data-tab="frontier" href="frontier/">Frontier sets</a>
+        <a class="tab" data-tab="abilities" href="abilities/">Abilities</a>
+        <a class="tab" data-tab="guides" href="guides/">Guides</a>
+      </nav>
+    </div>
+
+    <main class="team-builder-main">
+      <header class="team-builder-heading">
+        <div>
+          <h2>Team Builder</h2>
+          <p>Choose up to six Pokémon, their moves, ability and innates.</p>
+        </div>
+        <button id="clearTeam" class="tab" type="button">Clear team</button>
+      </header>
+
+      <p id="teamStatus" class="panel-status" role="status" aria-live="polite">Loading team data…</p>
+
+      <section id="teamBuilder" class="team-builder-layout" hidden>
+        <div class="team-column">
+          <div id="teamSlots" class="team-slots"></div>
+        </div>
+        <aside class="coverage-column">
+          <section class="data-panel coverage-panel" aria-labelledby="coverageTitle">
+            <h3 id="coverageTitle">Team Coverage</h3>
+            <div id="coverageSummary" class="coverage-summary"></div>
+          </section>
+          <section class="data-panel coverage-panel" aria-labelledby="matchupTitle">
+            <h3 id="matchupTitle">Defensive Matchups</h3>
+            <div id="typeMatchups" class="type-matchups"></div>
+          </section>
+        </aside>
+      </section>
+    </main>
+
+    <dialog id="speciesDialog" class="species-dialog" aria-labelledby="speciesDialogTitle">
+      <div class="modal-head">
+        <h2 id="speciesDialogTitle">Choose a Pokémon</h2>
+        <button id="closeSpeciesDialog" class="icon-button" type="button" aria-label="Close">×</button>
+      </div>
+      <label class="species-search-label" for="speciesSearch">Search by name or number</label>
+      <input id="speciesSearch" class="species-search" type="search" autocomplete="off" placeholder="Search Pokédex…">
+      <div id="speciesResults" class="species-results"></div>
+    </dialog>
+
+    <script type="module" src="assets/team-builder.mjs"></script>
+  </body>
+</html>
