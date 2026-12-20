@@ -29,7 +29,11 @@
 .team-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .team-field { min-width: 0; }
 .team-field label { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; }
-.team-field select { width: 100%; min-height: 38px; border: 1px solid var(--line-strong); border-radius: 2px; background: var(--surface-raised); color: var(--text); }
+.team-field select,
+.team-level { width: 100%; min-height: 38px; border: 1px solid var(--line-strong); border-radius: 2px; background: var(--surface-raised); color: var(--text); }
+.team-level { padding: 6px 8px; }
+.team-innate-grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.team-field select:disabled { opacity: .58; }
 .team-move-grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .team-move-grid select { font-size: 13px; }
 .coverage-column { position: sticky; top: 112px; display: grid; gap: 12px; }
@@ -73,6 +77,7 @@
   .team-slot { min-height: 0; }
   .team-slot-empty { min-height: 220px; }
   .team-fields { grid-template-columns: 1fr; }
+  .team-innate-grid { grid-template-columns: 1fr; }
   .team-move-grid { grid-template-columns: 1fr; }
   .species-results { grid-template-columns: 1fr; }
 }

@@ -2,6 +2,7 @@ const MAX_TEAM = 6;
 const STORAGE_KEY = "soulgold-team-builder";
 const DEFAULT_TEAM_NAME = "My Team";
 const MAX_TEAM_NAME_LENGTH = 40;
+const INNATE_UNLOCK_LEVELS = [75, 85, 95];
 const TYPES = [
   "TYPE_NORMAL","TYPE_FIRE","TYPE_WATER","TYPE_ELECTRIC","TYPE_GRASS","TYPE_ICE",
   "TYPE_FIGHTING","TYPE_POISON","TYPE_GROUND","TYPE_FLYING","TYPE_PSYCHIC","TYPE_BUG",
@@ -29,7 +30,7 @@ const chart = {
   TYPE_FAIRY: { TYPE_FIRE: 0.5, TYPE_FIGHTING: 2, TYPE_POISON: 0.5, TYPE_DRAGON: 2, TYPE_DARK: 2, TYPE_STEEL: 0.5 },
 };
 
-const data = { species: [], moves: {}, abilities: {}, ui: null };
+const data = { species: [], moves: {}, abilities: {}, items: [], ui: null };
 let savedTeams = [];
 let activeTeamId = "";
 let team = [];
@@ -55,7 +56,7 @@ const abilityName = constant => data.abilities[constant]?.name || titleName(cons
 
 function defensiveMultiplier(mon, attackingType) {
   let multiplier = mon.types.reduce((product, defendingType) => product * (chart[attackingType]?.[defendingType] || 1), 1);
-  const abilityConstants = [mon.ability, mon.innate].filter(Boolean);
+  const abilityConstants = [mon.ability, ...mon.innates].filter(Boolean);
   for (const constant of abilityConstants) {
     const name = constant.toUpperCase();
     if ((name.includes("LEVITATE") && attackingType === "TYPE_GROUND")
@@ -118,7 +119,14 @@ function loadSavedTeams() {
 }
 
 function serializedTeam() {
-  return team.map(({ constant, ability, innate, moves }) => ({ constant, ability, innate, moves: moves || [] }));
+  return team.map(({ constant, ability, item, level, innates, moves }) => ({
+    constant,
+    ability,
+    item: item || "",
+    level,
+    innates: innates || [],
+    moves: moves || [],
+  }));
 }
 
 function persistTeams() {
@@ -131,7 +139,21 @@ async function hydrateTeam(members) {
   const hydrated = await Promise.all(members.map(async entry => {
     const mon = data.species.find(species => species.constant === entry.constant);
     if (!mon) return null;
-    return { ...entry, species: mon, detail: await loadSpeciesDetail(mon) };
+    const level = Number.isInteger(entry.level) ? Math.min(100, Math.max(1, entry.level)) : 100;
+    const selectedInnates = Array.isArray(entry.innates) ? entry.innates : [];
+    const innates = (mon.innates || []).map((constant, index) => {
+      if (Array.isArray(entry.innates)) return selectedInnates[index] === constant ? constant : "";
+      if (index === 0 && entry.innate === constant) return constant;
+      return level >= INNATE_UNLOCK_LEVELS[index] ? constant : "";
+    });
+    return {
+      ...entry,
+      level,
+      item: typeof entry.item === "string" ? entry.item : "",
+      innates,
+      species: mon,
+      detail: await loadSpeciesDetail(mon),
+    };
   }));
   return hydrated.filter(Boolean);
 }
@@ -174,10 +196,11 @@ async function switchTeam(id) {
 
 async function init() {
   try {
-    [data.species, data.moves, data.abilities, data.ui] = await Promise.all([
+    [data.species, data.moves, data.abilities, data.items, data.ui] = await Promise.all([
       fetchJson("data/species.json"),
       fetchJson("data/moves.json"),
       fetchJson("data/abilities.json"),
+      fetchJson("data/items.json"),
       fetchJson("data/ui.json"),
     ]);
     data.moves = Array.isArray(data.moves)
@@ -328,7 +351,7 @@ async function addSpecies(constant) {
   if (slot >= MAX_TEAM) return;
   const detail = await loadSpeciesDetail(mon);
   const ability = mon.regularAbilities?.[0] || mon.abilities?.[0] || "";
-  const innate = mon.innates?.[0] || "";
+  const level = 100;
   const moveConstants = [...new Set([
     ...(detail.levelUp || []).map(entry => entry.move),
     ...(detail.tmhm || []),
@@ -336,7 +359,8 @@ async function addSpecies(constant) {
     ...(detail.eggMoves || []),
   ])];
   const moves = moveConstants.slice(0, 4);
-  team[slot] = { constant, species: mon, detail, ability, innate, moves };
+  const innates = (mon.innates || []).map((constant, index) => level >= INNATE_UNLOCK_LEVELS[index] ? constant : "");
+  team[slot] = { constant, species: mon, detail, ability, item: "", level, innates, moves };
   persistTeams();
   document.getElementById("speciesDialog").close();
   render();
@@ -357,6 +381,9 @@ function render() {
     const mon = entry.species;
     const abilities = [...new Set([...(mon.regularAbilities || []), ...(mon.hiddenAbilities || [])])];
     const innates = mon.innates || [];
+    const battleItems = data.items
+      .filter(item => ["POCKET_BATTLE_ITEMS", "POCKET_BERRIES", "POCKET_MEGASTONES"].includes(item.pocket))
+      .sort((a, b) => a.name.localeCompare(b.name));
     const moveConstants = [...new Set([
       ...(entry.detail.levelUp || []).map(item => item.move),
       ...(entry.detail.tmhm || []),
@@ -368,22 +395,39 @@ function render() {
       <article class="data-panel team-slot" data-slot="${index}">
         <div class="team-slot-head">
           <img class="team-slot-sprite" src="${mon.sprite}" alt="">
-          <div class="team-slot-title"><h3>#${mon.dex || mon.id} ${mon.name}</h3><p>${mon.types.map(typeName).join(" / ")}</p></div>
+          <div class="team-slot-title"><h3>#${mon.dex || mon.id} ${mon.name}</h3><p>${mon.types.map(typeName).join(" / ")} · Lv ${entry.level}</p></div>
           <button class="team-remove" type="button" data-remove="${index}" aria-label="Remove ${mon.name}">×</button>
         </div>
         <div class="team-fields">
+          <div class="team-field">
+            <label for="level-${index}">Level</label>
+            <input id="level-${index}" class="team-level" type="number" min="1" max="100" step="1" value="${entry.level}" data-level="${index}">
+          </div>
+          <div class="team-field">
+            <label for="item-${index}">Battle Item</label>
+            <select id="item-${index}" data-item="${index}">
+              <option value="">None</option>
+              ${battleItems.map(item => `<option value="${item.constant}" ${item.constant === entry.item ? "selected" : ""}>${item.name}</option>`).join("")}
+            </select>
+          </div>
           <div class="team-field">
             <label for="ability-${index}">Ability</label>
             <select id="ability-${index}" data-ability="${index}">
               ${optionList(abilities, entry.ability, abilityName)}
             </select>
           </div>
-          <div class="team-field">
-            <label for="innate-${index}">Innate</label>
-            <select id="innate-${index}" data-inmate="${index}">
-              <option value="">None</option>
-              ${optionList(innates, entry.innate, abilityName)}
-            </select>
+          <div class="team-innate-grid">
+            ${INNATE_UNLOCK_LEVELS.map((unlockLevel, innateIndex) => {
+              const innate = innates[innateIndex];
+              const locked = entry.level < unlockLevel;
+              return `<div class="team-field">
+                <label for="innate-${index}-${innateIndex}">Innate ${innateIndex + 1} · Lv ${unlockLevel}</label>
+                <select id="innate-${index}-${innateIndex}" data-innate="${index}" data-innate-index="${innateIndex}" ${locked || !innate ? "disabled" : ""}>
+                  <option value="">${innate ? "None" : "Unavailable"}</option>
+                  ${innate ? `<option value="${innate}" ${entry.innates[innateIndex] === innate ? "selected" : ""}>${abilityName(innate)}${locked ? " (locked)" : ""}</option>` : ""}
+                </select>
+              </div>`;
+            }).join("")}
           </div>
           <div class="team-move-grid">
             ${Array.from({ length: 4 }, (_, moveIndex) => `
@@ -413,8 +457,24 @@ function render() {
     persistTeams();
     renderCoverage();
   }));
-  document.querySelectorAll("[data-inmate]").forEach(select => select.addEventListener("change", () => {
-    team[Number(select.dataset.inmate)].innate = select.value;
+  document.querySelectorAll("[data-level]").forEach(input => input.addEventListener("change", () => {
+    const entry = team[Number(input.dataset.level)];
+    const previousLevel = entry.level;
+    entry.level = Math.min(100, Math.max(1, Number(input.value) || 1));
+    entry.innates = entry.innates.map((innate, index) =>
+      innate || (previousLevel < INNATE_UNLOCK_LEVELS[index] && entry.level >= INNATE_UNLOCK_LEVELS[index]
+        ? entry.species.innates?.[index] || ""
+        : ""));
+    persistTeams();
+    render();
+  }));
+  document.querySelectorAll("[data-item]").forEach(select => select.addEventListener("change", () => {
+    team[Number(select.dataset.item)].item = select.value;
+    persistTeams();
+  }));
+  document.querySelectorAll("[data-innate]").forEach(select => select.addEventListener("change", () => {
+    const entry = team[Number(select.dataset.innate)];
+    entry.innates[Number(select.dataset.innateIndex)] = select.value;
     persistTeams();
     renderCoverage();
   }));
@@ -430,7 +490,11 @@ function render() {
 function renderCoverage() {
   const selected = team.filter(Boolean);
   const rows = TYPES.map(type => {
-    const multipliers = selected.map(mon => defensiveMultiplier({ ...mon.species, ability: mon.ability, innate: mon.innate }, type));
+    const multipliers = selected.map(mon => defensiveMultiplier({
+      ...mon.species,
+      ability: mon.ability,
+      innates: mon.innates.filter((innate, index) => mon.level >= INNATE_UNLOCK_LEVELS[index]),
+    }, type));
     const average = multipliers.length ? multipliers.reduce((sum, value) => sum + value, 0) / multipliers.length : 1;
     const weak = multipliers.filter(value => value >= 2).length;
     const resist = multipliers.filter(value => value < 1).length;
