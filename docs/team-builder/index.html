@@ -53,6 +53,23 @@
         <button id="clearTeam" class="tab" type="button">Clear team</button>
       </header>
 
+      <section class="data-panel team-manager" aria-label="Saved teams">
+        <div class="team-manager-current">
+          <label for="teamSelect">Current team
+            <select id="teamSelect"></select>
+          </label>
+          <button id="deleteTeam" class="tab team-delete" type="button">Delete team</button>
+        </div>
+        <form id="teamNameForm" class="team-name-form">
+          <label for="teamNameInput">Team name
+            <input id="teamNameInput" type="text" maxlength="40" autocomplete="off" placeholder="Enter a team name">
+          </label>
+          <button id="createTeam" class="tab active" type="submit">Create team</button>
+          <button id="renameTeam" class="tab" type="button">Rename current</button>
+        </form>
+        <p id="teamManagerStatus" class="team-manager-status" role="status" aria-live="polite"></p>
+      </section>
+
       <p id="teamStatus" class="panel-status" role="status" aria-live="polite">Loading team data…</p>
 
       <section id="teamBuilder" class="team-builder-layout" hidden>

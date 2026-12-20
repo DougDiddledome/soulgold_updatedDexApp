@@ -1,5 +1,7 @@
 const MAX_TEAM = 6;
 const STORAGE_KEY = "soulgold-team-builder";
+const DEFAULT_TEAM_NAME = "My Team";
+const MAX_TEAM_NAME_LENGTH = 40;
 const TYPES = [
   "TYPE_NORMAL","TYPE_FIRE","TYPE_WATER","TYPE_ELECTRIC","TYPE_GRASS","TYPE_ICE",
   "TYPE_FIGHTING","TYPE_POISON","TYPE_GROUND","TYPE_FLYING","TYPE_PSYCHIC","TYPE_BUG",
@@ -28,8 +30,11 @@ const chart = {
 };
 
 const data = { species: [], moves: {}, abilities: {}, ui: null };
+let savedTeams = [];
+let activeTeamId = "";
 let team = [];
 let selectedSlot = null;
+let teamSwitchToken = 0;
 const baseElement = document.querySelector("base");
 const baseUrl = new URL(baseElement?.getAttribute("href") || "../", window.location.href);
 
@@ -74,16 +79,97 @@ function defensiveMultiplier(mon, attackingType) {
   return multiplier;
 }
 
-function loadSavedTeam() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    if (!Array.isArray(saved)) return;
-    team = saved.filter(entry => entry && entry.constant).slice(0, MAX_TEAM);
-  } catch {}
+function createTeamId() {
+  return crypto.randomUUID?.() || `team-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function saveTeam() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(team));
+function loadSavedTeams() {
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+  } catch {
+    saved = null;
+  }
+  if (Array.isArray(saved)) {
+    savedTeams = [{
+      id: createTeamId(),
+      name: DEFAULT_TEAM_NAME,
+      members: saved.filter(entry => entry && entry.constant).slice(0, MAX_TEAM),
+    }];
+    activeTeamId = savedTeams[0].id;
+    return;
+  }
+  if (saved && Array.isArray(saved.teams)) {
+    savedTeams = saved.teams
+      .filter(entry => entry && typeof entry.id === "string" && typeof entry.name === "string" && Array.isArray(entry.members))
+      .map(entry => ({
+        id: entry.id,
+        name: entry.name.slice(0, MAX_TEAM_NAME_LENGTH) || DEFAULT_TEAM_NAME,
+        members: entry.members.filter(member => member && typeof member.constant === "string").slice(0, MAX_TEAM),
+      }));
+    activeTeamId = saved.activeTeamId;
+  }
+  if (!savedTeams.length) {
+    const defaultTeam = { id: createTeamId(), name: DEFAULT_TEAM_NAME, members: [] };
+    savedTeams = [defaultTeam];
+    activeTeamId = defaultTeam.id;
+  }
+  if (!savedTeams.some(entry => entry.id === activeTeamId)) activeTeamId = savedTeams[0].id;
+}
+
+function serializedTeam() {
+  return team.map(({ constant, ability, innate, moves }) => ({ constant, ability, innate, moves: moves || [] }));
+}
+
+function persistTeams() {
+  const activeTeam = savedTeams.find(entry => entry.id === activeTeamId);
+  if (activeTeam) activeTeam.members = serializedTeam();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ activeTeamId, teams: savedTeams }));
+}
+
+async function hydrateTeam(members) {
+  const hydrated = await Promise.all(members.map(async entry => {
+    const mon = data.species.find(species => species.constant === entry.constant);
+    if (!mon) return null;
+    return { ...entry, species: mon, detail: await loadSpeciesDetail(mon) };
+  }));
+  return hydrated.filter(Boolean);
+}
+
+function syncTeamManager() {
+  const select = document.getElementById("teamSelect");
+  select.replaceChildren(...savedTeams.map(entry => {
+    const option = document.createElement("option");
+    option.value = entry.id;
+    option.textContent = entry.name;
+    option.selected = entry.id === activeTeamId;
+    return option;
+  }));
+  const active = savedTeams.find(entry => entry.id === activeTeamId);
+  document.getElementById("teamNameInput").value = active?.name || "";
+  document.getElementById("deleteTeam").disabled = savedTeams.length <= 1;
+}
+
+async function switchTeam(id) {
+  const next = savedTeams.find(entry => entry.id === id);
+  if (!next) return;
+  persistTeams();
+  const previousId = activeTeamId;
+  activeTeamId = next.id;
+  const switchToken = ++teamSwitchToken;
+  try {
+    const nextTeam = await hydrateTeam(next.members);
+    if (switchToken !== teamSwitchToken) return;
+    team = nextTeam;
+    persistTeams();
+    syncTeamManager();
+    setTeamManagerStatus("");
+    render();
+  } catch (error) {
+    activeTeamId = previousId;
+    syncTeamManager();
+    setTeamManagerStatus(`Could not load ${next.name}: ${error.message}`);
+  }
 }
 
 async function init() {
@@ -100,15 +186,13 @@ async function init() {
     data.abilities = Array.isArray(data.abilities)
       ? Object.fromEntries(data.abilities.map(entry => [entry.constant, entry]))
       : data.abilities;
-    loadSavedTeam();
-    team = await Promise.all(team.map(async entry => {
-      const mon = data.species.find(species => species.constant === entry.constant);
-      if (!mon) return null;
-      return { ...entry, species: mon, detail: await loadSpeciesDetail(mon) };
-    }));
-    team = team.filter(Boolean);
+    loadSavedTeams();
+    const activeTeam = savedTeams.find(entry => entry.id === activeTeamId);
+    team = await hydrateTeam(activeTeam.members);
+    persistTeams();
     setupTheme();
     setupEvents();
+    syncTeamManager();
     render();
     document.getElementById("teamStatus").hidden = true;
     document.getElementById("teamBuilder").hidden = false;
@@ -139,15 +223,75 @@ function setupTheme() {
 
 function setupEvents() {
   document.querySelector(".tabs [data-tab='team-builder']")?.classList.add("active");
+  document.getElementById("teamSelect").addEventListener("change", event => switchTeam(event.target.value));
+  document.getElementById("teamNameForm").addEventListener("submit", event => {
+    event.preventDefault();
+    const name = document.getElementById("teamNameInput").value.trim();
+    if (!name) {
+      setTeamManagerStatus("Enter a name for the new team.");
+      return;
+    }
+    if (savedTeams.some(entry => entry.name.toLowerCase() === name.toLowerCase())) {
+      setTeamManagerStatus("A team with that name already exists.");
+      return;
+    }
+    persistTeams();
+    const next = { id: createTeamId(), name, members: [] };
+    savedTeams.push(next);
+    activeTeamId = next.id;
+    team = [];
+    persistTeams();
+    syncTeamManager();
+    setTeamManagerStatus(`Created "${name}".`);
+    render();
+  });
+  document.getElementById("renameTeam").addEventListener("click", () => {
+    const name = document.getElementById("teamNameInput").value.trim();
+    const active = savedTeams.find(entry => entry.id === activeTeamId);
+    if (!name) {
+      setTeamManagerStatus("Enter a name for this team.");
+      return;
+    }
+    if (savedTeams.some(entry => entry.id !== activeTeamId && entry.name.toLowerCase() === name.toLowerCase())) {
+      setTeamManagerStatus("A team with that name already exists.");
+      return;
+    }
+    active.name = name;
+    persistTeams();
+    syncTeamManager();
+    setTeamManagerStatus(`Renamed team to "${name}".`);
+  });
+  document.getElementById("deleteTeam").addEventListener("click", async () => {
+    if (savedTeams.length <= 1) return;
+    const deletedName = savedTeams.find(entry => entry.id === activeTeamId)?.name;
+    const next = savedTeams.find(entry => entry.id !== activeTeamId);
+    try {
+      const nextTeam = await hydrateTeam(next.members);
+      persistTeams();
+      savedTeams = savedTeams.filter(entry => entry.id !== activeTeamId);
+      activeTeamId = next.id;
+      team = nextTeam;
+      persistTeams();
+      syncTeamManager();
+      setTeamManagerStatus(`Deleted "${deletedName}".`);
+      render();
+    } catch (error) {
+      setTeamManagerStatus(`Could not delete the current team because ${next.name} could not be loaded: ${error.message}`);
+    }
+  });
   document.getElementById("clearTeam").addEventListener("click", () => {
     team = [];
-    saveTeam();
+    persistTeams();
     render();
   });
   const dialog = document.getElementById("speciesDialog");
   document.getElementById("closeSpeciesDialog").addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => { selectedSlot = null; });
   document.getElementById("speciesSearch").addEventListener("input", event => renderSpeciesResults(event.target.value));
+}
+
+function setTeamManagerStatus(message) {
+  document.getElementById("teamManagerStatus").textContent = message;
 }
 
 async function openSpeciesPicker(slotIndex) {
@@ -193,7 +337,7 @@ async function addSpecies(constant) {
   ])];
   const moves = moveConstants.slice(0, 4);
   team[slot] = { constant, species: mon, detail, ability, innate, moves };
-  saveTeam();
+  persistTeams();
   document.getElementById("speciesDialog").close();
   render();
 }
@@ -261,24 +405,24 @@ function render() {
   document.querySelectorAll("[data-add-slot]").forEach(button => button.addEventListener("click", () => openSpeciesPicker(Number(button.dataset.addSlot))));
   document.querySelectorAll("[data-remove]").forEach(button => button.addEventListener("click", () => {
     team.splice(Number(button.dataset.remove), 1);
-    saveTeam();
+    persistTeams();
     render();
   }));
   document.querySelectorAll("[data-ability]").forEach(select => select.addEventListener("change", () => {
     team[Number(select.dataset.ability)].ability = select.value;
-    saveTeam();
+    persistTeams();
     renderCoverage();
   }));
   document.querySelectorAll("[data-inmate]").forEach(select => select.addEventListener("change", () => {
     team[Number(select.dataset.inmate)].innate = select.value;
-    saveTeam();
+    persistTeams();
     renderCoverage();
   }));
   document.querySelectorAll("[data-move]").forEach(select => select.addEventListener("change", () => {
     const entry = team[Number(select.dataset.move)];
     entry.moves ||= [];
     entry.moves[Number(select.dataset.moveIndex)] = select.value;
-    saveTeam();
+    persistTeams();
   }));
   renderCoverage();
 }
